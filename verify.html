@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TRP 成绩单校验 · Result Verification</title>
+<style>
+  *{box-sizing:border-box;}
+  body{
+    margin:0;min-height:100vh;padding:32px 18px;
+    background:linear-gradient(160deg,#13253c 0%,#20496f 60%,#2b6c8f 100%);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+    color:#16283f;display:flex;justify-content:center;align-items:flex-start;
+  }
+  .wrap{width:100%;max-width:720px;background:#fff;border-radius:18px;padding:26px 26px 22px;box-shadow:0 24px 60px rgba(8,20,35,.35);}
+  h1{margin:0 0 6px;font-size:21px;letter-spacing:.2px;}
+  .sub{margin:0 0 20px;color:#8a97a6;font-size:13px;}
+  label{display:block;font-size:13px;font-weight:600;color:#33475b;margin:0 0 7px;}
+  textarea{
+    width:100%;min-height:86px;resize:vertical;padding:12px 13px;
+    border:1px solid #d7e0ea;border-radius:11px;background:#f8fafc;
+    font:13px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#16283f;
+    outline:none;
+  }
+  textarea:focus{border-color:#1e5f96;background:#fff;box-shadow:0 0 0 3px rgba(30,95,150,.12);}
+  .row{display:flex;gap:10px;margin-top:13px;flex-wrap:wrap;}
+  button{
+    flex:0 0 auto;padding:11px 22px;border-radius:11px;border:0;cursor:pointer;
+    font-family:inherit;font-size:14px;font-weight:600;
+    background:#1e5f96;color:#fff;
+  }
+  button.ghost{background:#fff;color:#33475b;border:1px solid #d7e0ea;}
+  button:active{transform:translateY(1px);}
+  .out{margin-top:18px;padding:15px 16px;border-radius:12px;font-size:13.5px;line-height:1.75;display:none;}
+  .out.show{display:block;}
+  .out.ok{background:#eafaf1;border:1px solid #b6e8cd;color:#0b7a4b;}
+  .out.bad{background:#fdeceb;border:1px solid #f5c2be;color:#a83227;}
+  .out.idle{background:#f4f7fa;border:1px solid #e0e8f0;color:#33475b;}
+  .out b{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:1px;}
+  .hint{margin-top:16px;font-size:12px;color:#98a5b3;line-height:1.75;}
+  .hint code{background:#f4f7fa;padding:1px 5px;border-radius:4px;font-size:11.5px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>TRP 成绩单校验 / Verify a result</h1>
+  <p class="sub">贴上学员提交的那一行成绩单，自动核对末尾的 #校验码 是否被改过。</p>
+
+  <label for="line">成绩单 / Result line</label>
+  <textarea id="line" placeholder="张三 | 鸿运鞋业有限公司 | 90分 | 9/10 | 8:32 | 2026-12-24 15:41 #03O0XX"></textarea>
+
+  <div class="row">
+    <button id="btnCheck">校验 / Verify</button>
+    <button class="ghost" id="btnClear">清空 / Clear</button>
+  </div>
+
+  <div class="out" id="out"></div>
+
+  <p class="hint">
+    原理：校验码由「姓名 + 公司 + 分数 + 答对题数 + 用时 + 完成时间」算出，任何一个字被改，码都会变。<br>
+    没有 <code>#</code> 的行无法校验 —— 可对照成绩单图片右下角的防伪校验码。<br>
+    The code is computed from the six fields; editing any of them invalidates it.
+  </p>
+</div>
+
+<script>
+var SALT = "TRP-2026-SALT-91C4";
+
+function checksum(str) {
+  var h1 = 0x811c9dc5, h2 = 0x01000193;
+  var full = str + "|" + SALT;
+  for (var i = 0; i < full.length; i++) {
+    var c = full.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+    h2 = (h2 + c * (i + 7)) >>> 0;
+    h2 = (h2 ^ (h2 << 5)) >>> 0;
+  }
+  return (h1.toString(36) + h2.toString(36))
+    .toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 6).padEnd(6, "0");
+}
+
+var out = document.getElementById("out");
+
+function show(cls, html) {
+  out.className = "out show " + cls;
+  out.innerHTML = html;
+}
+
+document.getElementById("btnCheck").addEventListener("click", function () {
+  var raw = document.getElementById("line").value.trim().replace(/\s+/g, " ");
+  if (!raw) { show("idle", "请先贴上成绩单。"); return; }
+
+  var m = raw.match(/#\s*([0-9A-Za-z]{6})\s*$/);
+  if (!m) {
+    show("bad", "❌ 这一行末尾没有 <b>#校验码</b>，无法核对。<br>请让学员重新提交一次测验，或直接核对成绩单图片上的字段与校验码。");
+    return;
+  }
+  var given = m[1].toUpperCase();
+  var body = raw.slice(0, m.index).replace(/\s+$/, "");
+  var want = checksum(body);
+
+  if (given === want) {
+    show("ok", "✅ <b>校验通过</b>：这一行没有被改过。<br>校验码 <b>" + given + "</b>");
+  } else {
+    show("bad",
+      "❌ <b>校验不通过</b>：内容被改动过，或不是从培训页面复制的。<br>" +
+      "提交的码 <b>" + given + "</b>　→　按当前内容应为 <b>" + want + "</b>");
+  }
+});
+
+document.getElementById("btnClear").addEventListener("click", function () {
+  document.getElementById("line").value = "";
+  out.className = "out";
+  out.innerHTML = "";
+  document.getElementById("line").focus();
+});
+</script>
+</body>
+</html>
