@@ -1611,8 +1611,34 @@ function buildCardDataUrl() {
   const r = state.result;
   const pass = r.score >= CONFIG.passScore;
   const zh = state.lang === "zh";
-  const W = 760, H = 1030, S = 2;
+  const W = 760, S = 2;
   const FONT = "'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif";
+  const MONO = "Consolas,Menlo,'Courier New'," + FONT;
+
+  /* 底部核验行先排版：一行放不下就按「|」拆成两行，仍放不下才缩字号 */
+  const vbody = resultBody();
+  const vmax = W - 128;
+  const probe = document.createElement("canvas").getContext("2d");
+  const setVFont = function (s) { probe.font = "bold " + s + "px " + MONO; };
+  let vfs = 15, vlines = [vbody];
+  setVFont(vfs);
+  if (probe.measureText(vbody).width > vmax) {
+    const parts = vbody.split(" | ");
+    let best = null;
+    for (let i = 1; i < parts.length; i++) {
+      const a = parts.slice(0, i).join(" | "), b = parts.slice(i).join(" | ");
+      const w = Math.max(probe.measureText(a).width, probe.measureText(b).width);
+      if (!best || w < best.w) best = { a: a, b: b, w: w };
+    }
+    if (best) {
+      vlines = [best.a, best.b];
+      const widest = function () {
+        return Math.max.apply(null, vlines.map(function (l) { return probe.measureText(l).width; }));
+      };
+      while (vfs > 10 && widest() > vmax) { vfs -= 0.5; setVFont(vfs); }
+    }
+  }
+  const H = 1112 + (vlines.length - 1) * 28;
   const cv = document.createElement("canvas");
   cv.width = W * S; cv.height = H * S;
   const c = cv.getContext("2d");
@@ -1664,10 +1690,19 @@ function buildCardDataUrl() {
     c.fillStyle = muted;
     c.font = "17px " + FONT;
     c.fillText(row[0], bx + 26, y);
+    const avail = bw - 52 - c.measureText(row[0]).width - 24;
+    const val = String(row[1] || "—");
+    let vf = 19;
+    c.font = "bold " + vf + "px " + FONT;
+    while (vf > 12.5 && c.measureText(val).width > avail) { vf -= 0.5; c.font = "bold " + vf + "px " + FONT; }
+    let shown = val;
+    if (c.measureText(shown).width > avail) {
+      while (shown.length > 2 && c.measureText(shown + "…").width > avail) shown = shown.slice(0, -1);
+      shown += "…";
+    }
     c.textAlign = "right";
     c.fillStyle = brand;
-    c.font = "bold 19px " + FONT;
-    c.fillText(String(row[1]).slice(0, 34), bx + bw - 26, y);
+    c.fillText(shown, bx + bw - 26, y);
     y += 62;
   });
 
@@ -1688,6 +1723,23 @@ function buildCardDataUrl() {
        : "The code is bound to the result; editing any field invalidates it",
     cx, 1000
   );
+
+  /* 底部核验行：与 verify.html 需要填的 6 项同序同格式，供人工核对 */
+  c.strokeStyle = line; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(60, 1026); c.lineTo(W - 60, 1026); c.stroke();
+
+  c.textAlign = "center";
+  c.fillStyle = "#9aa5b3";
+  c.font = "12px " + FONT;
+  c.fillText(
+    zh ? "核验信息（姓名 · 公司 · 分数 · 答对/总 · 用时 · 完成时间）"
+       : "Verify fields (name · company · score · correct/total · time · completed)",
+    cx, 1050
+  );
+
+  c.font = "bold " + vfs + "px " + MONO;
+  c.fillStyle = brand;
+  vlines.forEach(function (ln, i) { c.fillText(ln, cx, 1080 + i * 28); });
 
   return cv.toDataURL("image/png");
 }
